@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>翻牌記憶遊戲</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Inter 字體 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* 自訂樣式 */
+        body {
+            /* 彩色漸層背景 */
+            background: linear-gradient(135deg, #ff9a9e 0%, #fecfef 50%, #a1c4fd 100%);
+            /* 使用 Noto Sans TC 作為中文字體，Inter 作為英文字體 */
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+        }
+
+        /* 卡牌 3D 翻轉效果 */
+        .card-container {
+            perspective: 1000px;
+        }
+
+        .card {
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.6s;
+            cursor: pointer;
+        }
+
+        /* 當卡牌被翻開時 */
+        .card.is-flipped {
+            transform: rotateY(180deg);
+        }
+        
+        /* 卡牌的正面和背面 */
+        .card-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden; /* 支援 Safari */
+            border-radius: 0.5rem; /* 圓角 */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 0.5rem;
+        }
+
+        /* 卡牌正面 (題目/答案) */
+        .card-front {
+            background-color: white;
+            transform: rotateY(180deg);
+            /* 確保圖片填滿時也能保持圓角 */
+            overflow: hidden;
+        }
+
+        /* 卡牌背面 (粉藍色) */
+        .card-back {
+            background-color: #B0E0E6; /* 粉藍色 */
+            border: 2px solid white;
+        }
+
+        /* 答案字體 (紅色) */
+        .answer-text {
+            color: red;
+            font-weight: 700;
+            font-size: 1.1rem; /* 調整字體大小以適應卡片 */
+        }
+        
+        /* 鎖定卡牌點擊 */
+        .card.is-matched {
+            pointer-events: none;
+        }
+
+        /* 煙火效果 */
+        #fireworks-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            pointer-events: none;
+        }
+
+        .firework-particle {
+            position: absolute;
+            width: 5px;
+            height: 5px;
+            background: hsl(var(--hue), 100%, 70%); /* JS 會設定 --hue */
+            border-radius: 50%;
+            animation: burst 1s ease-out forwards;
+            opacity: 0;
+        }
+
+        /* 煙火爆炸動畫 */
+        @keyframes burst {
+            0% {
+                transform: scale(0.5);
+                opacity: 1;
+            }
+            100% {
+                /* JS 會設定 --x 和 --y */
+                transform: translate(var(--x), var(--y)) scale(0);
+                opacity: 0;
+            }
+        }
+
+        /* 響應式調整卡牌大小 */
+        @media (max-width: 400px) {
+            .card-container {
+                width: 65px;
+                height: 85px;
+            }
+            .answer-text {
+                font-size: 0.8rem;
+            }
+        }
+
+        /* 圖片上傳預覽框樣式 */
+        .image-preview-box {
+            width: 100px;
+            height: 100px;
+            border: 2px dashed rgba(255, 255, 255, 0.7);
+            border-radius: 0.5rem;
+            background-color: rgba(255, 255, 255, 0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            overflow: hidden;
+            position: relative;
+        }
+        
+        .image-preview-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .image-preview-box .upload-text {
+            color: white;
+            font-size: 0.8rem;
+            text-align: center;
+        }
+
+        /* 隱藏預設的檔案上傳按鈕 */
+        .file-input {
+            display: none;
+        }
+
+        .answer-input {
+            width: 100px;
+            margin-top: 0.5rem;
+            padding: 0.25rem 0.5rem;
+            border-radius: 0.25rem;
+            border: none;
+            color: #333;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <!-- 增加 overall 寬度以容納 4x2 的輸入框 -->
+    <div class="w-full max-w-xl mx-auto">
+        <!-- 標題 -->
+        <h1 class="text-3xl sm:text-4xl font-bold text-white text-center mb-8 shadow-text" style="text-shadow: 2px 2px 4px rgba(0,0,0,0.3);">
+            翻牌記憶遊戲生成器
+        </h1>
+
+        <!-- 開始畫面 -->
+        <div id="start-screen" class="text-center">
+            
+            <label class="block text-white text-lg font-semibold mb-4">請上傳 8 組圖片 (題目) 並輸入答案：</label>
+
+            <!-- 圖片/答案輸入網格 -->
+            <div id="pair-inputs-container" class="grid grid-cols-4 gap-4 mb-6">
+                <!-- 靜態放置 8 組 -->
+                <div class="pair-input-group flex flex-col items-center">
+                    <label class="image-preview-box">
+                        <span class="upload-text">點此上傳<br>圖片 1</span>
+                        <img class="image-preview hidden" src="" alt="預覽 1">
+                        <input type="file" class="file-input" accept="image/*">
+                    </label>
+                    <input type="text" class="answer-input" placeholder="答案 1">
+                </div>
+                <div class="pair-input-group flex flex-col items-center">
+                    <label class="image-preview-box">
+                        <span class="upload-text">點此上傳<br>圖片 2</span>
+                        <img class="image-preview hidden" src="" alt="預覽 2">
+                        <input type="file" class="file-input" accept="image/*">
+                    </label>
+                    <input type="text" class="answer-input" placeholder="答案 2">
+                </div>
+                <div class="pair-input-group flex flex-col items-center">
+                    <label class="image-preview-box">
+                        <span class="upload-text">點此上傳<br>圖片 3</span>
+                        <img class="image-preview hidden" src="" alt="預覽 3">
+                        <input type="file" class="file-input" accept="image/*">
+                    </label>
+                    <input type="text" class="answer-input" placeholder="答案 3">
+                </div>
+                <div class="pair-input-group flex flex-col items-center">
+                    <label class="image-preview-box">
+                        <span class="upload-text">點此上傳<br>圖片 4</span>
+                        <img class="image-preview hidden" src="" alt="預覽 4">
+                        <input type="file" class="file-input" accept="image/*">
+                    </label>
+                    <input type="text" class="answer-input" placeholder="答案 4">
+                </div>
+                <div class="pair-input-group flex flex-col items-center">
+                    <label class="image-preview-box">
+                        <span class="upload-text">點此上傳<br>圖片 5</span>
+                        <img class="image-preview hidden" src="" alt="預覽 5">
+                        <input type="file" class="file-input" accept="image/*">
+                    </label>
+                    <input type="text" class="answer-input" placeholder="答案 5">
+                </div>
+                <div class="pair-input-group flex flex-col items-center">
+                    <label class="image-preview-box">
+                        <span class="upload-text">點此上傳<br>圖片 6</span>
+                        <img class="image-preview hidden" src="" alt="預覽 6">
+                        <input type="file" class="file-input" accept="image/*">
+                    </label>
+                    <input type="text" class="answer-input" placeholder="答案 6">
+                </div>
+                <div class="pair-input-group flex flex-col items-center">
+                    <label class="image-preview-box">
+                        <span class="upload-text">點此上傳<br>圖片 7</span>
+                        <img class="image-preview hidden" src="" alt="預覽 7">
+                        <input type="file" class="file-input" accept="image/*">
+                    </label>
+                    <input type="text" class="answer-input" placeholder="答案 7">
+                </div>
+                <div class="pair-input-group flex flex-col items-center">
+                    <label class="image-preview-box">
+                        <span class="upload-text">點此上傳<br>圖片 8</span>
+                        <img class="image-preview hidden" src="" alt="預覽 8">
+                        <input type="file" class="file-input" accept="image/*">
+                    </label>
+                    <input type="text" class="answer-input" placeholder="答案 8">
+                </div>
+            </div>
+
+            <!-- 錯誤訊息提示 -->
+            <p id="error-message" class="text-red-200 font-semibold text-center my-2 hidden"></p>
+            <button id="start-button" class="bg-white text-blue-600 font-bold py-3 px-8 rounded-full shadow-lg transform transition-transform hover:scale-105 hover:bg-gray-100 text-xl mt-4">
+                開始遊戲
+            </button>
+        </div>
+
+        <!-- 遊戲主畫面 -->
+        <div id="game-board" class="hidden grid grid-cols-4 gap-2 sm:gap-4 justify-center">
+            <!-- 卡牌將由 JavaScript 動態生成 -->
+        </div>
+
+        <!-- 重新開始按鈕 (遊戲中) -->
+        <div id="restart-button-container" class="text-center mt-6 hidden">
+            <button id="restart-button" class="bg-red-500 text-white font-bold py-2 px-6 rounded-full shadow-lg transform transition-transform hover:scale-105 hover:bg-red-600 text-lg">
+                重新開始
+            </button>
+        </div>
+
+        <!-- 恭喜過關彈窗 -->
+        <div id="win-modal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
+            <div class="bg-white p-8 rounded-lg shadow-2xl text-center relative overflow-hidden">
+                <!-- 煙火容器 -->
+                <div id="fireworks-container"></div>
+                <h2 class="text-4xl font-bold text-yellow-500 mb-6">恭喜過關！</h2>
+                
+                <!-- 按鈕容器 (包含證書按鈕) -->
+                <div class="flex flex-col sm:flex-row gap-4 justify-center">
+                    <button id="play-again-button" class="bg-blue-600 text-white font-bold py-3 px-8 rounded-full shadow-lg transform transition-transform hover:scale-105 hover:bg-blue-700 text-lg order-2 sm:order-1">
+                        再玩一次
+                    </button>
+                    <!-- 下載證書按鈕 -->
+                    <a href="certificate.html" id="certificate-button" target="_blank" class="bg-green-600 text-white font-bold py-3 px-8 rounded-full shadow-lg transform transition-transform hover:scale-105 hover:bg-green-700 text-lg order-1 sm:order-2">
+                        下載學習證書
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        // --- DOM 元素 ---
+        const startScreen = document.getElementById('start-screen');
+        const startButton = document.getElementById('start-button');
+        const gameBoard = document.getElementById('game-board');
+        const winModal = document.getElementById('win-modal');
+        const playAgainButton = document.getElementById('play-again-button');
+        const fireworksContainer = document.getElementById('fireworks-container');
+        const pairInputGroups = document.querySelectorAll('.pair-input-group');
+        const errorMessage = document.getElementById('error-message');
+        const restartButtonContainer = document.getElementById('restart-button-container');
+        const restartButton = document.getElementById('restart-button');
+
+        // --- 遊戲資料 ---
+        // currentUserData 儲存物件 { question: 'image_url', answer: 'text' }
+        let currentUserData = [];
+
+        // --- 遊戲狀態 ---
+        let flippedCards = []; // 儲存被翻開的卡牌
+        let matchedPairs = 0;
+        let lockBoard = false; // 鎖定遊戲版面，防止點擊
+        const totalPairs = 8; // 總共 8 組配對
+
+        // --- 函式 ---
+
+        /**
+         * 初始化遊戲
+         */
+        function initGame() {
+            // 檢查是否有足夠的資料
+            if (currentUserData.length < totalPairs) {
+                // 回退到開始畫面
+                startScreen.classList.remove('hidden');
+                gameBoard.classList.add('hidden');
+                restartButtonContainer.classList.add('hidden');
+                winModal.classList.add('hidden');
+                errorMessage.textContent = '資料不足，請上傳 8 組圖片並輸入 8 個答案。';
+                errorMessage.classList.remove('hidden');
+                return;
+            }
+
+            // 隱藏開始畫面和過關彈窗，顯示遊戲版面和重新開始按鈕
+            startScreen.classList.add('hidden');
+            winModal.classList.add('hidden');
+            gameBoard.classList.remove('hidden');
+            restartButtonContainer.classList.remove('hidden');
+
+            // 重設遊戲狀態
+            gameBoard.innerHTML = '';
+            flippedCards = [];
+            matchedPairs = 0;
+            lockBoard = false;
+            stopFireworks(); // 停止煙火
+
+            // 1. 準備卡牌資料
+            const selectedPairs = [...currentUserData].sort(() => 0.5 - Math.random());
+            
+            // 2. 建立 16 張卡牌 (8 組題目 + 8 組答案)
+            const cardsArray = [];
+            selectedPairs.forEach((pairObject, index) => {
+                cardsArray.push({
+                    type: 'question', // 圖片
+                    value: pairObject.question, // 圖片 URL
+                    pairId: index
+                });
+                cardsArray.push({
+                    type: 'answer', // 文字
+                    value: pairObject.answer, // 答案文字
+                    pairId: index
+                });
+            });
+
+            // 3. 再次打亂這 16 張卡牌
+            const shuffledCards = cardsArray.sort(() => 0.5 - Math.random());
+
+            // 4. 建立卡牌 DOM
+            shuffledCards.forEach(cardData => {
+                createCardElement(cardData);
+            });
+        }
+
+        /**
+         * 建立單張卡牌的 HTML 結構
+         */
+        function createCardElement(cardData) {
+            const cardContainer = document.createElement('div');
+            // 響應式卡牌大小
+            cardContainer.className = 'card-container w-[70px] h-[90px] sm:w-24 sm:h-36'; 
+            
+            const card = document.createElement('div');
+            card.className = 'card w-full h-full';
+            card.dataset.pairId = cardData.pairId; // 儲存配對 ID
+
+            let frontContent = '';
+            let frontClasses = 'card-face card-front';
+
+            if (cardData.type === 'question') {
+                // 類型是 'question' (圖片)
+                frontContent = `<img src="${cardData.value}" alt="題目" class="w-full h-full object-cover">`;
+                frontClasses += ' !p-0'; // 移除圖片卡牌的 padding
+            } else {
+                // 類型是 'answer' (文字)
+                frontContent = `<span class="answer-text">${cardData.value}</span>`;
+            }
+
+            card.innerHTML = `
+                <!-- 卡牌正面 (題目/答案) -->
+                <div class="${frontClasses}">
+                    ${frontContent}
+                </div>
+                <!-- 卡牌背面 (粉藍色) -->
+                <div class="card-face card-back"></div>
+            `;
+
+            // 加入點擊事件
+            card.addEventListener('click', () => handleCardClick(card));
+            
+            cardContainer.appendChild(card);
+            gameBoard.appendChild(cardContainer);
+        }
+
+        /**
+         * 處理卡牌點擊事件
+         */
+        function handleCardClick(cardElement) {
+            // 如果版面鎖定中、卡片已翻開、或卡片已配對，則不動作
+            if (lockBoard || cardElement.classList.contains('is-flipped') || cardElement.classList.contains('is-matched')) {
+                return;
+            }
+
+            // 翻開卡牌
+            cardElement.classList.add('is-flipped');
+            flippedCards.push(cardElement);
+
+            // 如果翻開了兩張牌
+            if (flippedCards.length === 2) {
+                lockBoard = true; // 鎖定版面
+                checkForMatch();
+            }
+        }
+
+        /**
+         * 檢查兩張翻開的卡牌是否配對
+         */
+        function checkForMatch() {
+            const [card1, card2] = flippedCards;
+            const isMatch = card1.dataset.pairId === card2.dataset.pairId;
+
+            if (isMatch) {
+                // 配對成功
+                card1.classList.add('is-matched');
+                card2.classList.add('is-matched');
+                matchedPairs++;
+                resetBoard();
+                
+                // 檢查是否所有卡牌都已配對
+                if (matchedPairs === totalPairs) {
+                    setTimeout(showWinScreen, 500); // 延遲顯示勝利畫面
+                }
+            } else {
+                // 配對失敗，等待 1 秒後蓋回去
+                setTimeout(() => {
+                    card1.classList.remove('is-flipped');
+                    card2.classList.remove('is-flipped');
+                    resetBoard();
+                }, 1000); // 1 秒延遲
+            }
+        }
+
+        /**
+         * 重設翻牌狀態並解鎖版面
+         */
+        function resetBoard() {
+            flippedCards = [];
+            lockBoard = false;
+        }
+
+        /**
+         * 顯示勝利畫面
+         */
+        function showWinScreen() {
+            gameBoard.classList.add('hidden');
+            restartButtonContainer.classList.add('hidden'); // 隱藏重新開始按鈕
+            winModal.classList.remove('hidden');
+            startFireworks();
+        }
+
+        // --- 煙火效果 ---
+        let fireworksInterval;
+
+        function startFireworks() {
+            fireworksInterval = setInterval(() => {
+                const x = Math.random() * 100; // 0% to 100%
+                const y = Math.random() * 100; // 0% to 100%
+                createBurst(x, y);
+            }, 200);
+            
+            // 播放 3 秒
+            setTimeout(stopFireworks, 3000);
+        }
+
+        function stopFireworks() {
+            clearInterval(fireworksInterval);
+        }
+
+        function createBurst(x, y) {
+            const particleCount = 20; // 每次爆炸的粒子數量
+            const hue = Math.random() * 360; // 隨機顏色
+
+            for (let i = 0; i < particleCount; i++) {
+                const particle = document.createElement('div');
+                particle.className = 'firework-particle';
+                
+                particle.style.setProperty('--hue', hue);
+                particle.style.left = `${x}%`;
+                particle.style.top = `${y}%`;
+
+                const angle = Math.random() * Math.PI * 2;
+                const distance = Math.random() * 80 + 20; // 20px to 100px
+                const destX = Math.cos(angle) * distance;
+                const destY = Math.sin(angle) * distance;
+                
+                particle.style.setProperty('--x', `${destX}px`);
+                particle.style.setProperty('--y', `${destY}px`);
+
+                fireworksContainer.appendChild(particle);
+
+                // 動畫結束後移除粒子
+                setTimeout(() => {
+                    particle.remove();
+                }, 1000); // 1 秒 (同動畫時間)
+            }
+        }
+
+        /**
+         * 處理 "開始遊戲" 按鈕點擊
+         */
+        function handleStartGameClick() {
+            let allValid = true;
+            const collectedData = [];
+
+            pairInputGroups.forEach(group => {
+                const fileInput = group.querySelector('.file-input');
+                const textInput = group.querySelector('.answer-input');
+                const imgPreview = group.querySelector('.image-preview');
+
+                const imgSrc = imgPreview.src;
+                const textValue = textInput.value.trim();
+
+                // 檢查是否有圖片 (src 是否為 data URL) 且有文字
+                if (!imgSrc.startsWith('data:image') || textValue === '') {
+                    allValid = false;
+                } else {
+                    collectedData.push({
+                        question: imgSrc,
+                        answer: textValue
+                    });
+                }
+            });
+
+            // 驗證資料
+            if (!allValid || collectedData.length < totalPairs) {
+                errorMessage.textContent = `資料不足，請確保 ${totalPairs} 組圖片和答案都已輸入。`;
+                errorMessage.classList.remove('hidden');
+            } else {
+                // 驗證通過
+                errorMessage.classList.add('hidden');
+                currentUserData = collectedData; // 儲存這次的資料
+                initGame(); // 開始遊戲
+            }
+        }
+
+        /**
+         * 處理圖片上傳預覽
+         */
+        function setupImagePreviewers() {
+            pairInputGroups.forEach(group => {
+                const fileInput = group.querySelector('.file-input');
+                const imgPreview = group.querySelector('.image-preview');
+                const uploadText = group.querySelector('.upload-text');
+
+                fileInput.addEventListener('change', (event) => {
+                    const file = event.target.files[0];
+                    if (file) {
+                        const reader = new FileReader();
+                        reader.onload = (e) => {
+                            imgPreview.src = e.target.result;
+                            imgPreview.classList.remove('hidden');
+                            uploadText.classList.add('hidden');
+                        };
+                        reader.readAsDataURL(file);
+                    }
+                });
+            });
+        }
+
+        // --- 事件監聽 ---
+        startButton.addEventListener('click', handleStartGameClick);
+        playAgainButton.addEventListener('click', initGame); // 再玩一次，使用相同的資料
+        restartButton.addEventListener('click', initGame); // 重新開始，使用相同的資料
+
+        // --- 初始設置 ---
+        setupImagePreviewers(); // 啟動圖片預覽功能
+
+    </script>
+</body>
+</html>
+
